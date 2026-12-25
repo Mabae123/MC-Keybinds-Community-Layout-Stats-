@@ -327,6 +327,19 @@
           </div>
 
           <div id="keybind-inputs" class="flex flex-col gap-2"></div>
+
+          <div class="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <h3 id="title-custom-actions" class="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">Eigene Aktionen (z. B. Freecam)</h3>
+            </div>
+            <form id="custom-action-form" class="flex items-center gap-2">
+              <input id="custom-action-name-input" type="text" maxlength="32" placeholder="z. B. Freecam" class="flex-1 px-3 py-2 sm:py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+              <button id="custom-action-add-btn" type="submit" class="px-3.5 py-2 sm:py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors shrink-0">
+                + Hinzufügen
+              </button>
+            </form>
+            <div id="custom-actions-list" class="flex flex-col gap-2"></div>
+          </div>
         </div>
 
         <div class="mt-4 pt-3.5 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -754,11 +767,178 @@
     let currentLang = "de";
     let selectedPlaystyle = "PvP / Crystal";
     let currentBinds = { ...DEFAULT_BINDS };
+    let customActions = [];
     let entries = [];
     let userVotes = {};
     let activeModalEntryId = null;
     let listeningFieldId = null;
     let commentAuthorManuallyEdited = false;
+
+    function getCustomBindId(customId) {
+      return `custom_${customId}`;
+    }
+
+    function showBanner(message, type = "success") {
+      const banner = document.getElementById("status-banner");
+      const textEl = document.getElementById("status-banner-text");
+      if (!banner || !textEl) return;
+      textEl.textContent = message;
+      banner.className =
+        "rounded-2xl px-4 py-3 text-xs sm:text-sm font-medium border flex items-center justify-between gap-3 " +
+        (type === "warn"
+          ? "bg-amber-50 dark:bg-amber-500/10 border-amber-300 dark:border-amber-500/40 text-amber-800 dark:text-amber-200"
+          : "bg-emerald-50 dark:bg-emerald-500/10 border-emerald-300 dark:border-emerald-500/40 text-emerald-800 dark:text-emerald-200");
+      banner.classList.remove("hidden");
+    }
+
+    function copyToClipboard(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(() => {});
+      }
+    }
+
+    function saveStore() {
+      try {
+        const ign = document.getElementById("player-ign")?.value.trim() || "";
+        const kbSize = document.getElementById("kb-size")?.value || "75%";
+        const sideButtons = document.getElementById("side-buttons")?.value || "2";
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify({
+            ign,
+            playstyle: selectedPlaystyle,
+            kbSize,
+            sideButtons,
+            binds: currentBinds,
+            customActions,
+            entries,
+            userVotes
+          })
+        );
+      } catch {}
+    }
+
+    function loadStore() {
+      entries = [...SEED_ENTRIES];
+      customActions = [];
+      userVotes = {};
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed.ign) {
+          const ignEl = document.getElementById("player-ign");
+          if (ignEl) ignEl.value = parsed.ign;
+        }
+        if (parsed.playstyle) selectedPlaystyle = parsed.playstyle;
+        if (parsed.kbSize) {
+          const kbEl = document.getElementById("kb-size");
+          if (kbEl) kbEl.value = parsed.kbSize;
+        }
+        if (parsed.sideButtons !== undefined) {
+          const sbEl = document.getElementById("side-buttons");
+          if (sbEl) sbEl.value = String(parsed.sideButtons);
+        }
+        if (Array.isArray(parsed.customActions)) {
+          customActions = parsed.customActions.filter((item) => item && item.id && item.name);
+        }
+        if (parsed.binds && typeof parsed.binds === "object") {
+          currentBinds = { ...DEFAULT_BINDS, ...parsed.binds };
+        }
+        if (Array.isArray(parsed.entries)) {
+          entries = parsed.entries;
+        }
+        if (parsed.userVotes && typeof parsed.userVotes === "object") {
+          userVotes = parsed.userVotes;
+        }
+      } catch {}
+    }
+
+    function loadSharedLayoutFromHash() {
+      const hash = window.location.hash || "";
+      if (!hash.startsWith("#layout=")) return;
+      try {
+        const encoded = decodeURIComponent(hash.slice("#layout=".length));
+        const decodedJson = decodeURIComponent(escape(atob(encoded)));
+        const data = JSON.parse(decodedJson);
+        if (data.ign) {
+          const ignEl = document.getElementById("player-ign");
+          if (ignEl) ignEl.value = data.ign;
+        }
+        if (data.playstyle) {
+          selectedPlaystyle = data.playstyle;
+          setPlaystyleUI(selectedPlaystyle);
+        }
+        if (data.kbSize) {
+          const kbEl = document.getElementById("kb-size");
+          if (kbEl) kbEl.value = data.kbSize;
+        }
+        if (data.sideButtons !== undefined) {
+          const sbEl = document.getElementById("side-buttons");
+          if (sbEl) sbEl.value = String(data.sideButtons);
+        }
+        if (Array.isArray(data.customActions)) {
+          customActions = data.customActions.filter((item) => item && item.id && item.name);
+        }
+        if (data.binds && typeof data.binds === "object") {
+          currentBinds = { ...DEFAULT_BINDS, ...data.binds };
+        }
+        saveStore();
+        showBanner(I18N[currentLang].importedMsg);
+      } catch {}
+    }
+
+    function getActionLabel(actionId) {
+      if (/^slot\d$/.test(actionId)) {
+        return `Hotbar ${actionId.replace("slot", "")}`;
+      }
+      if (String(actionId).startsWith("custom_")) {
+        const cid = String(actionId).slice("custom_".length);
+        const foundCustom = customActions.find((c) => c.id === cid);
+        if (foundCustom) return foundCustom.name;
+      }
+      const found = ACTION_KEYS.find((a) => a.id === actionId);
+      if (!found) return actionId;
+      return currentLang === "de" ? found.de : found.en;
+    }
+
+    function normalizeMouseButton(e) {
+      if (e.button === 0) return "LMB";
+      if (e.button === 2) return "RMB";
+      if (e.button === 1) return "M3";
+      if (e.button === 3) return "M4";
+      if (e.button === 4) return "M5";
+      if (e.button === 5) return "M6";
+      if (e.button === 6) return "M7";
+      return `M${e.button + 1}`;
+    }
+
+    function normalizeCapturedKey(e) {
+      if (e.code === "Space" || e.key === " ") return "Space";
+      if (e.code === "ShiftLeft" || e.code === "ShiftRight") return "Left Shift";
+      if (e.code === "ControlLeft" || e.code === "ControlRight") return "Left Ctrl";
+      if (e.code === "AltLeft" || e.code === "AltRight") return "Left Alt";
+      if (e.key === "Tab") return "Tab";
+      if (e.key === "CapsLock") return "CapsLock";
+      if (e.key === "Enter") return "Enter";
+      if (e.key === "Backspace") return "Backspace";
+      if (e.code && e.code.startsWith("Numpad")) {
+        const num = e.code.replace("Numpad", "");
+        if (/^\d$/.test(num)) return `Num${num}`;
+      }
+      if (/^F\d{1,2}$/i.test(e.key)) return e.key.toUpperCase();
+      if (e.key && e.key.length === 1) return e.key.toUpperCase();
+      return e.key || e.code || "";
+    }
+
+    function assignCapturedValue(val) {
+      if (!listeningFieldId || !val) return;
+      currentBinds[listeningFieldId] = val;
+      listeningFieldId = null;
+      saveStore();
+      renderBindFields();
+      renderLivePreview();
+    }
 
     function isMobileOrTouchDevice() {
       const smallViewport = window.innerWidth < 768;
@@ -783,6 +963,9 @@
         extraHtml = `<option value="${selectedVal}" selected>${selectedVal}</option>`;
       }
 
+      const customLabel = currentLang === "de" ? "Eigene Taste eingeben..." : "Custom key...";
+      const customOptionHtml = `<optgroup label="${currentLang === "de" ? "Benutzerdefiniert" : "Custom"}"><option value="__CUSTOM__">${customLabel}</option></optgroup>`;
+
       const groupsHtml = KEY_OPTIONS_GROUPS.map((group) => {
         const groupLabel = currentLang === "de" ? group.labelDe : group.labelEn;
         const opts = group.keys
@@ -791,138 +974,38 @@
         return `<optgroup label="${groupLabel}">${opts}</optgroup>`;
       }).join("");
 
-      return extraHtml + groupsHtml;
+      return extraHtml + groupsHtml + customOptionHtml;
     }
 
-    function getActionLabel(actionId) {
-      if (actionId.startsWith("slot")) {
-        return `Hotbar ${actionId.replace("slot", "")}`;
-      }
-      const found = ACTION_KEYS.find((a) => a.id === actionId);
-      if (!found) return actionId;
-      return currentLang === "de" ? found.de : found.en;
-    }
-
-    function showBanner(msg, type = "success") {
-      const banner = document.getElementById("status-banner");
-      const text = document.getElementById("status-banner-text");
-      if (!banner || !text) return;
-      text.textContent = msg;
-      banner.className =
-        "rounded-2xl px-4 py-3 text-xs sm:text-sm font-medium border flex items-center justify-between gap-3 " +
-        (type === "warn"
-          ? "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-900 dark:text-amber-200"
-          : "bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200");
-      banner.classList.remove("hidden");
-    }
-
-    function copyToClipboard(str) {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(str).catch(() => {});
-      }
-      const ta = document.createElement("textarea");
-      ta.value = str;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      document.body.removeChild(ta);
-    }
-
-    function loadStore() {
+    function promptCustomKeyForField(fieldId) {
+      if (!fieldId) return;
+      const currentVal = currentBinds[fieldId] || "";
+      const promptMsg =
+        currentLang === "de"
+          ? "Gib deine eigene Taste ein (z. B. M6, F13, Y oder eine andere Taste):"
+          : "Enter a custom key (e.g. M6, F13, Y, or another key):";
+      let entered = null;
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          entries = Array.isArray(parsed.entries) ? parsed.entries : [...SEED_ENTRIES];
-          userVotes = parsed.userVotes && typeof parsed.userVotes === "object" ? parsed.userVotes : {};
-          if (parsed.draftBinds) currentBinds = { ...DEFAULT_BINDS, ...parsed.draftBinds };
-          if (parsed.draftPlaystyle) selectedPlaystyle = parsed.draftPlaystyle;
-        } else {
-          entries = [...SEED_ENTRIES];
-          saveStore();
-        }
+        entered = window.prompt(promptMsg, currentVal);
       } catch {
-        entries = [...SEED_ENTRIES];
+        entered = null;
       }
-    }
-
-    function saveStore() {
-      try {
-        localStorage.setItem(
-          STORAGE_KEY,
-          JSON.stringify({
-            entries,
-            userVotes,
-            draftBinds: currentBinds,
-            draftPlaystyle: selectedPlaystyle
-          })
-        );
-      } catch (err) {
-        console.error("Speichern fehlgeschlagen:", err);
+      if (entered === null) {
+        renderBindFields();
+        return;
       }
+      applyCustomKeyValue(fieldId, entered);
     }
 
-    function loadSharedLayoutFromHash() {
-      try {
-        const hash = window.location.hash || "";
-        const match = hash.match(/layout=([^&]+)/);
-        if (!match) return;
-        const jsonStr = decodeURIComponent(escape(atob(decodeURIComponent(match[1]))));
-        const data = JSON.parse(jsonStr);
-        if (data.binds && typeof data.binds === "object") {
-          currentBinds = { ...DEFAULT_BINDS, ...data.binds };
-        }
-        if (data.playstyle) {
-          selectedPlaystyle = data.playstyle;
-          setPlaystyleUI(selectedPlaystyle);
-        }
-        if (data.ign) {
-          const ignEl = document.getElementById("player-ign");
-          if (ignEl) ignEl.value = data.ign;
-          syncCommentAuthorFromIgn();
-        }
-        if (data.kbSize) {
-          const kbEl = document.getElementById("kb-size");
-          if (kbEl) kbEl.value = data.kbSize;
-        }
-        if (data.sideButtons !== undefined) {
-          const sbEl = document.getElementById("side-buttons");
-          if (sbEl) sbEl.value = String(data.sideButtons);
-        }
-        saveStore();
-        showBanner(I18N[currentLang].importedMsg);
-      } catch {
-        // Ungültigen Hash ignorieren
+    function applyCustomKeyValue(fieldId, rawVal) {
+      if (!fieldId) return;
+      const trimmed = String(rawVal || "").trim();
+      if (!trimmed) {
+        renderBindFields();
+        return;
       }
-    }
-
-    function normalizeCapturedKey(e) {
-      if (e.code === "Space" || e.key === " ") return "Space";
-      if (e.key === "Shift") return "Left Shift";
-      if (e.key === "Control") return "Left Ctrl";
-      if (e.key === "Alt") return "Left Alt";
-      if (e.key === "Tab") return "Tab";
-      if (e.key === "CapsLock") return "CapsLock";
-      if (e.key === "Backspace") return "Backspace";
-      if (e.key === "Enter") return "Enter";
-      if (/^F\d{1,2}$/i.test(e.key)) return e.key.toUpperCase();
-      if (e.key.length === 1) return e.key.toUpperCase();
-      return e.key;
-    }
-
-    function normalizeMouseButton(e) {
-      if (e.button === 0) return "LMB";
-      if (e.button === 1) return "M3";
-      if (e.button === 2) return "RMB";
-      if (e.button === 3) return "M4";
-      if (e.button === 4) return "M5";
-      return `M${e.button + 1}`;
-    }
-
-    function assignCapturedValue(val) {
-      if (!listeningFieldId || !val) return;
-      currentBinds[listeningFieldId] = val;
-      listeningFieldId = null;
+      const normalized = trimmed.length === 1 ? trimmed.toUpperCase() : trimmed;
+      currentBinds[fieldId] = normalized;
       saveStore();
       renderBindFields();
       renderLivePreview();
@@ -1103,7 +1186,7 @@
               const label = currentLang === "de" ? act.de : act.en;
 
               const controlHtml = mobileMode
-                ? `<select data-bind-select="${act.id}" aria-label="${label}" class="bind-select-input px-2.5 py-1.5 rounded-lg font-mono text-xs font-bold border transition-all min-w-[112px] ${
+                ? `<select data-bind-select="${act.id}" aria-label="${label}" class="bind-select-input w-[108px] shrink-0 px-2 py-1.5 rounded-lg font-mono text-xs font-bold border transition-all ${
                     isDup
                       ? "bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-400"
                       : "bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border-slate-200 dark:border-slate-700"
@@ -1122,7 +1205,7 @@
                     ? "border-amber-400 bg-amber-50/60 dark:bg-amber-500/10"
                     : "border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40"
                 }">
-                  <span class="text-xs font-semibold text-slate-700 dark:text-slate-200 truncate">${label}</span>
+                  <span class="text-xs font-semibold text-slate-700 dark:text-slate-200 leading-snug break-words min-w-0 flex-1">${label}</span>
                   ${controlHtml}
                 </div>
               `;
@@ -1192,7 +1275,106 @@
         sel.addEventListener("change", () => {
           const fieldId = sel.getAttribute("data-bind-select");
           if (!fieldId) return;
+          if (sel.value === "__CUSTOM__") {
+            promptCustomKeyForField(fieldId);
+            return;
+          }
           currentBinds[fieldId] = sel.value;
+          saveStore();
+          renderBindFields();
+          renderLivePreview();
+        });
+      });
+
+      renderCustomActionsList();
+    }
+
+    function renderCustomActionsList() {
+      const container = document.getElementById("custom-actions-list");
+      if (!container) return;
+      const bindMap = buildBindMap(currentBinds);
+      const mobileMode = isMobileOrTouchDevice();
+
+      if (!customActions.length) {
+        container.innerHTML = `<p class="text-xs text-slate-400 px-1">${
+          currentLang === "de"
+            ? "Noch keine eigenen Aktionen angelegt (z. B. Freecam, Fullbright oder Replay)."
+            : "No custom actions added yet (e.g. Freecam, Fullbright, or Replay)."
+        }</p>`;
+        return;
+      }
+
+      container.innerHTML = customActions
+        .map((item) => {
+          const fieldId = getCustomBindId(item.id);
+          const val = currentBinds[fieldId] || "";
+          const isDup = val && (bindMap[val]?.length || 0) > 1;
+          const isListening = !mobileMode && listeningFieldId === fieldId;
+
+          const controlHtml = mobileMode
+            ? `<select data-bind-select="${fieldId}" aria-label="${item.name}" class="bind-select-input w-[108px] shrink-0 px-2 py-1.5 rounded-lg font-mono text-xs font-bold border transition-all ${
+                isDup
+                  ? "bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-400"
+                  : "bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border-slate-200 dark:border-slate-700"
+              }">${buildKeySelectOptionsHtml(val)}</select>`
+            : `<button type="button" data-bind-field="${fieldId}" class="bind-capture-btn px-3 py-1.5 sm:px-2.5 sm:py-1 rounded-lg font-mono text-xs font-bold border transition-all min-w-[88px] text-center ${
+                isListening
+                  ? "bg-emerald-600 text-white border-emerald-600 animate-pulse"
+                  : isDup
+                    ? "bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-400"
+                    : "bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border-slate-200 dark:border-slate-700 hover:border-emerald-500"
+              }">${isListening ? "..." : val || "—"}</button>`;
+
+          return `
+            <div data-bind-row="${fieldId}" class="flex items-center justify-between gap-2 px-3 py-2.5 sm:py-2 rounded-xl border transition-all ${
+              isDup
+                ? "border-amber-400 bg-amber-50/60 dark:bg-amber-500/10"
+                : "border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40"
+            }">
+              <span class="text-xs font-semibold text-slate-700 dark:text-slate-200 leading-snug break-words min-w-0 flex-1">${item.name}</span>
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${controlHtml}
+                <button type="button" data-delete-custom="${item.id}" aria-label="Delete ${item.name}" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors">
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+
+      container.querySelectorAll(".bind-capture-btn").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          listeningFieldId = btn.getAttribute("data-bind-field");
+          renderBindFields();
+        });
+      });
+
+      container.querySelectorAll(".bind-select-input").forEach((sel) => {
+        sel.addEventListener("change", () => {
+          const fieldId = sel.getAttribute("data-bind-select");
+          if (!fieldId) return;
+          if (sel.value === "__CUSTOM__") {
+            promptCustomKeyForField(fieldId);
+            return;
+          }
+          currentBinds[fieldId] = sel.value;
+          saveStore();
+          renderBindFields();
+          renderLivePreview();
+        });
+      });
+
+      container.querySelectorAll("[data-delete-custom]").forEach((delBtn) => {
+        delBtn.addEventListener("click", () => {
+          const cid = delBtn.getAttribute("data-delete-custom");
+          if (!cid) return;
+          customActions = customActions.filter((item) => item.id !== cid);
+          delete currentBinds[getCustomBindId(cid)];
+          if (listeningFieldId === getCustomBindId(cid)) listeningFieldId = null;
           saveStore();
           renderBindFields();
           renderLivePreview();
@@ -1224,7 +1406,6 @@
           .join("")}
       </div>`;
 
-      // 60%: keine F-Reihe; 65%+: F-Reihe sichtbar
       const showFunctionRow = kbSize !== "60%";
 
       const numRow = `<div class="kb-grid-row">
@@ -1265,7 +1446,6 @@
         ${renderGridKey("Left Alt", "ALT", "span-2")}
       </div>`;
 
-      // 75% / TKL und 100%: eigener Nav- und Pfeiltasten-Cluster (auf Desktop und Handy sichtbar)
       const showNavCluster = kbSize === "75%" || kbSize === "100%";
       const navClusterHtml = showNavCluster
         ? `<div class="mt-2 sm:mt-0 sm:ml-2 p-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 shrink-0 w-full sm:w-auto">
@@ -1287,7 +1467,6 @@
           </div>`
         : "";
 
-      // 100%: zusätzliches Numpad (auf Desktop und Handy passend skaliert)
       const numpadHtml =
         kbSize === "100%"
           ? `<div class="p-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 shrink-0 w-full sm:w-auto">
@@ -1892,8 +2071,14 @@
         });
       });
 
-      document.getElementById("kb-size")?.addEventListener("change", () => renderLivePreview());
-      document.getElementById("side-buttons")?.addEventListener("change", () => renderLivePreview());
+      document.getElementById("kb-size")?.addEventListener("change", () => {
+        renderLivePreview();
+        saveStore();
+      });
+      document.getElementById("side-buttons")?.addEventListener("change", () => {
+        renderLivePreview();
+        saveStore();
+      });
 
       ["filter-search", "filter-style", "filter-kb", "filter-sort"].forEach((id) => {
         document.getElementById(id)?.addEventListener("input", () => renderStatsAndEntries());
@@ -1904,7 +2089,23 @@
         jumpToFirstConflict();
       });
 
-      // options.txt Modal & Import/Export
+      document.getElementById("custom-action-form")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const nameInput = document.getElementById("custom-action-name-input");
+        const cleanName = nameInput?.value.trim() || "";
+        if (!cleanName) return;
+        const newItem = {
+          id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          name: cleanName
+        };
+        customActions.push(newItem);
+        currentBinds[getCustomBindId(newItem.id)] = "";
+        if (nameInput) nameInput.value = "";
+        saveStore();
+        renderBindFields();
+        renderLivePreview();
+      });
+
       const optionsModal = document.getElementById("options-modal");
       const optionsTextarea = document.getElementById("options-textarea");
 
@@ -1991,7 +2192,10 @@
       });
 
       const ignInput = document.getElementById("player-ign");
-      ignInput?.addEventListener("input", () => syncCommentAuthorFromIgn());
+      ignInput?.addEventListener("input", () => {
+        syncCommentAuthorFromIgn();
+        saveStore();
+      });
 
       const commentAuthorInput = document.getElementById("comment-author-input");
       commentAuthorInput?.addEventListener("input", () => {
@@ -2005,7 +2209,8 @@
           playstyle: selectedPlaystyle,
           kbSize: document.getElementById("kb-size")?.value || "75%",
           sideButtons: document.getElementById("side-buttons")?.value || "2",
-          binds: currentBinds
+          binds: currentBinds,
+          customActions
         });
         const encoded = encodeURIComponent(btoa(unescape(encodeURIComponent(payload))));
         const shareUrl = `${window.location.origin}${window.location.pathname}#layout=${encoded}`;
@@ -2021,7 +2226,8 @@
             playstyle: selectedPlaystyle,
             kbSize: document.getElementById("kb-size")?.value || "75%",
             sideButtons: document.getElementById("side-buttons")?.value || "2",
-            binds: currentBinds
+            binds: currentBinds,
+            customActions
           },
           null,
           2
@@ -2039,6 +2245,7 @@
           sideButtons: document.getElementById("side-buttons")?.value || "2",
           votes: 1,
           binds: { ...currentBinds },
+          customActions: [...customActions],
           comments: []
         };
         entries.unshift(newEntry);
@@ -2054,6 +2261,7 @@
         const entry = entries.find((e) => e.id === activeModalEntryId);
         if (!entry) return;
         currentBinds = { ...DEFAULT_BINDS, ...(entry.binds || {}) };
+        customActions = Array.isArray(entry.customActions) ? [...entry.customActions] : [];
         selectedPlaystyle = entry.playstyle || selectedPlaystyle;
         setPlaystyleUI(selectedPlaystyle);
         const kbEl = document.getElementById("kb-size");
@@ -2098,10 +2306,11 @@
         renderStatsAndEntries();
       });
 
-      // Mausklick-Erfassung beim Belegen eines Keybind-Felds
       window.addEventListener("mousedown", (e) => {
         if (!listeningFieldId) return;
         if (e.target.closest && e.target.closest(".bind-capture-btn")) return;
+        if (e.target.closest && e.target.closest(".bind-custom-input")) return;
+        if (e.target.closest && e.target.closest(".bind-select-input")) return;
         e.preventDefault();
         assignCapturedValue(normalizeMouseButton(e));
       });

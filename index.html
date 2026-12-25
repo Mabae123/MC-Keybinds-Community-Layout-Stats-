@@ -1224,6 +1224,9 @@
           .join("")}
       </div>`;
 
+      // 60%: keine F-Reihe; 65%+: F-Reihe sichtbar
+      const showFunctionRow = kbSize !== "60%";
+
       const numRow = `<div class="kb-grid-row">
         ${["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
           .map((k) => renderGridKey(k, k, "span-1"))
@@ -1262,11 +1265,34 @@
         ${renderGridKey("Left Alt", "ALT", "span-2")}
       </div>`;
 
+      // 75% / TKL und 100%: eigener Nav- und Pfeiltasten-Cluster (auf Desktop und Handy sichtbar)
+      const showNavCluster = kbSize === "75%" || kbSize === "100%";
+      const navClusterHtml = showNavCluster
+        ? `<div class="mt-2 sm:mt-0 sm:ml-2 p-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 shrink-0 w-full sm:w-auto">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-center text-slate-400 mb-1.5">TKL / NAV</div>
+            <div class="grid grid-cols-3 gap-1 w-full sm:w-28">
+              ${renderGridKey("F1", "INS", "span-1")}
+              ${renderGridKey("F2", "HOME", "span-1")}
+              ${renderGridKey("F3", "PGUP", "span-1")}
+              ${renderGridKey("F4", "DEL", "span-1")}
+              ${renderGridKey("F5", "END", "span-1")}
+              ${renderGridKey("F6", "PGDN", "span-1")}
+              <div></div>
+              ${renderGridKey("W", "↑", "span-1")}
+              <div></div>
+              ${renderGridKey("A", "←", "span-1")}
+              ${renderGridKey("S", "↓", "span-1")}
+              ${renderGridKey("D", "→", "span-1")}
+            </div>
+          </div>`
+        : "";
+
+      // 100%: zusätzliches Numpad (auf Desktop und Handy passend skaliert)
       const numpadHtml =
         kbSize === "100%"
-          ? `<div class="p-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 shrink-0">
+          ? `<div class="p-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 shrink-0 w-full sm:w-auto">
               <div class="text-[10px] font-bold text-center text-slate-400 mb-1.5">NUM</div>
-              <div class="grid grid-cols-3 gap-1 w-28">
+              <div class="grid grid-cols-3 gap-1 w-full sm:w-28">
                 ${["7", "8", "9", "4", "5", "6", "1", "2", "3"]
                   .map((n) => renderGridKey(`Num${n}`, n, "span-1"))
                   .join("")}
@@ -1327,16 +1353,19 @@
       `;
 
       return `
-        <div class="flex flex-col md:flex-row items-stretch md:items-start justify-between gap-3 sm:gap-4">
-          <div class="w-full sm:w-fit max-w-full">
-            ${fRow}
-            ${numRow}
-            ${qwertyRow}
-            ${homeRow}
-            ${shiftRow}
-            ${bottomRow}
+        <div class="flex flex-col lg:flex-row items-stretch lg:items-start justify-between gap-3 sm:gap-4">
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-start gap-2.5 w-full lg:w-fit max-w-full">
+            <div class="w-full sm:w-fit max-w-full">
+              ${showFunctionRow ? fRow : ""}
+              ${numRow}
+              ${qwertyRow}
+              ${homeRow}
+              ${shiftRow}
+              ${bottomRow}
+            </div>
+            ${navClusterHtml}
           </div>
-          <div class="flex flex-wrap items-start justify-center md:justify-end gap-2.5 shrink-0">
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-start justify-center lg:justify-end gap-2.5 shrink-0">
             ${numpadHtml}
             ${mouseHtml}
           </div>
